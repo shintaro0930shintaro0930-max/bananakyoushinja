@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>連番ジェネレーター（コピペ用）</title>
+  <style>
+    :root { color-scheme: dark light; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans JP", sans-serif;
+      margin: 0;
+      padding: 18px;
+      max-width: 920px;
+      margin-inline: auto;
+    }
+    h1 { font-size: 18px; margin: 0 0 14px; }
+    .card {
+      border: 1px solid rgba(127,127,127,.35);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .row3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    label { display: block; font-size: 13px; opacity: .9; margin-bottom: 6px; }
+    input, select, textarea, button {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(127,127,127,.35);
+      font-size: 14px;
+    }
+    textarea { min-height: 220px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .small {
+      font-size: 12px;
+      opacity: .8;
+      line-height: 1.4;
+    }
+    .toast {
+      margin-top: 10px;
+      font-size: 13px;
+      opacity: .9;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <h1>連番ジェネレーター（コピー用）</h1>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <label for="style">数字の種類</label>
+        <select id="style">
+          <option value="normal">通常（1,2,3…）</option>
+          <option value="circled">丸数字（①②③…）※1〜50</option>
+          <option value="fullwidth">全角（１，２，３…）</option>
+          <option value="roman">ローマ数字（ⅠⅡⅢ…）※1〜3999</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="sep">区切り</label>
+        <select id="sep">
+          <option value="newline">改行</option>
+          <option value="space">スペース</option>
+          <option value="comma">カンマ+スペース（, ）</option>
+          <option value="tab">タブ</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row3">
+      <div>
+        <label for="start">最初の数字</label>
+        <input id="start" type="number" inputmode="numeric" value="1" />
+      </div>
+      <div>
+        <label for="end">最後の数字</label>
+        <input id="end" type="number" inputmode="numeric" value="32" />
+      </div>
+      <div>
+        <label for="step">増え方（ステップ）</label>
+        <input id="step" type="number" inputmode="numeric" value="1" />
+      </div>
+    </div>
+
+    <div class="small">
+      ・丸数字は <span class="mono">1〜50</span> まで対応（それ以外は通常表示に戻します）<br>
+      ・ローマ数字は <span class="mono">1〜3999</span> まで対応（範囲外は通常表示に戻します）
+    </div>
+
+    <div class="actions">
+      <button id="gen">生成する</button>
+      <button id="copy">コピーする</button>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <div class="card">
+    <label for="out">出力（ここをそのままコピペ）</label>
+    <textarea id="out" placeholder="ここに結果が出ます"></textarea>
+  </div>
+
+<script>
+  // 丸数字 1〜50（Unicode）
+  // 1-20: ①〜⑳, 21-35: ㉑〜㉟, 36-50: ㊱〜㊿
+  const circledMap = (() => {
+    const m = new Map();
+    // 1..20
+    for (let i = 1; i <= 20; i++) m.set(i, String.fromCharCode(0x2460 + (i - 1)));
+    // 21..35
+    for (let i = 21; i <= 35; i++) m.set(i, String.fromCharCode(0x3251 + (i - 21)));
+    // 36..50
+    for (let i = 36; i <= 50; i++) m.set(i, String.fromCharCode(0x32B1 + (i - 36)));
+    return m;
+  })();
+
+  function toFullwidthDigits(n) {
+    const s = String(n);
+    const fw = { '0':'０','1':'１','2':'２','3':'３','4':'４','5':'５','6':'６','7':'７','8':'８','9':'９','-':'－' };
+    return s.split('').map(ch => fw[ch] ?? ch).join('');
+  }
+
+  function toRoman(n) {
+    // 1..3999
+    if (!Number.isInteger(n) || n <= 0 || n >= 4000) return null;
+    const romans = [
+      ["M",1000],["CM",900],["D",500],["CD",400],
+      ["C",100],["XC",90],["L",50],["XL",40],
+      ["X",10],["IX",9],["V",5],["IV",4],["I",1],
+    ];
+    let x = n;
+    let out = "";
+    for (const [sym, val] of romans) {
+      while (x >= val) { out += sym; x -= val; }
+    }
+    // Unicodeのローマ数字にできる範囲は限られるので、見た目のよい組文字に一部変換（I,V,X,L,C,D,M）
+    // ここでは「ⅠⅡⅢ…」風にしたいので、基本は組文字を返す。
+    // 大きい数は文字としてのローマ(IVXLCDM)で返す。
+    const unicodeSmall = new Map([
+      ["I","Ⅰ"],["II","Ⅱ"],["III","Ⅲ"],["IV","Ⅳ"],["V","Ⅴ"],["VI","Ⅵ"],["VII","Ⅶ"],["VIII","Ⅷ"],["IX","Ⅸ"],
+      ["X","Ⅹ"],["XI","Ⅺ"],["XII","Ⅻ"],
+      ["L","Ⅼ"],["C","Ⅽ"],["D","Ⅾ"],["M","Ⅿ"]
+    ]);
+    // 1..12 と単体記号は組文字に寄せる（それ以外は通常ローマ）
+    if (unicodeSmall.has(out)) return unicodeSmall.get(out);
+    // 文字列中の単体記号だけ置換（見た目だけ少し整える）
+    return out.replace(/M/g,"Ⅿ").replace(/D/g,"Ⅾ").replace(/C/g,"Ⅽ").replace(/L/g,"Ⅼ").replace(/X/g,"Ⅹ").replace(/V/g,"Ⅴ").replace(/I/g,"Ⅰ");
+  }
+
+  function formatNumber(n, style) {
+    if (style === "normal") return String(n);
+    if (style === "fullwidth") return toFullwidthDigits(n);
+    if (style === "circled") return circledMap.get(n) ?? String(n);
+    if (style === "roman") return toRoman(n) ?? String(n);
+    return String(n);
+  }
+
+  function getSeparator(key) {
+    switch (key) {
+      case "newline": return "\n";
+      case "space": return " ";
+      case "comma": return ", ";
+      case "tab": return "\t";
+      default: return "\n";
+    }
+  }
+
+  function setToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    if (msg) setTimeout(() => { if (t.textContent === msg) t.textContent = ""; }, 2500);
+  }
+
+  function generate() {
+    const style = document.getElementById("style").value;
+    const sepKey = document.getElementById("sep").value;
+    const sep = getSeparator(sepKey);
+
+    const start = Number(document.getElementById("start").value);
+    const end = Number(document.getElementById("end").value);
+    const stepRaw = Number(document.getElementById("step").value);
+
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(stepRaw) || stepRaw === 0) {
+      setToast("数字（最初/最後/ステップ）を正しく入力してね。");
+      return;
+    }
+
+    const step = Math.abs(stepRaw);
+    const dir = start <= end ? 1 : -1;
+
+    const nums = [];
+    for (let n = start; dir === 1 ? n <= end : n >= end; n += dir * step) {
+      nums.push(formatNumber(n, style));
+      if (nums.length > 200000) { // 念のため上限
+        setToast("件数が多すぎるので中断しました。範囲を小さくしてね。");
+        break;
+      }
+    }
+
+    document.getElementById("out").value = nums.join(sep);
+    setToast("生成しました。");
+  }
+
+  async function copyOut() {
+    const out = document.getElementById("out").value;
+    if (!out) { setToast("先に生成してね。"); return; }
+    try {
+      await navigator.clipboard.writeText(out);
+      setToast("コピーしました！");
+    } catch (e) {
+      // クリップボードAPIが使えない環境用フォールバック
+      const ta = document.getElementById("out");
+      ta.focus();
+      ta.select();
+      document.execCommand("copy");
+      setToast("コピーしました！");
+    }
+  }
+
+  document.getElementById("gen").addEventListener("click", generate);
+  document.getElementById("copy").addEventListener("click", copyOut);
+
+  // 初期生成
+  generate();
+</script>
+</body>
+</html>
